@@ -793,6 +793,33 @@
       font-size: 10px;
       color: #7a8581;
     }
+
+    /* ===== প্রারম্ভিক / সমাপনী ব্যালেন্স ===== */
+    .report-summary .summary-grid { grid-template-columns: repeat(4, minmax(0,1fr)); }
+    .summary-card.opening { border-left-color: #5b6b8a; background: linear-gradient(135deg, #eef2f9, #f9fafd); border-color: #d9e0ee; }
+    .summary-card.opening .summary-value { color: #2f3e63; }
+    .summary-sub { margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--text-soft); overflow-wrap: anywhere; }
+    .summary-card.balance .summary-sub { color: rgba(255,255,255,0.75); }
+    .summary-value.neg { color: var(--expense) !important; }
+    .summary-card.balance .summary-value.neg { color: #ffd0ca !important; }
+    .data-table td.opening-cell { background: #fff8e6; color: #7a5a10; font-size: 13px; text-align: center; }
+    .data-table td.opening-cell strong { color: #2f3e63; font-size: 15px; }
+    .data-table td.opening-cell strong.neg { color: var(--expense); }
+    @media (max-width: 1000px) {
+      .report-summary .summary-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    }
+    @media (max-width: 700px) {
+      .report-summary .summary-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .summary-card.opening { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+      .summary-card.opening .summary-sub, .summary-card.balance .summary-sub { flex-basis: 100%; margin-top: 0; }
+    }
+
+    /* PDF: ৪টি বক্স */
+    .pdf-summary .pdf-box b { font-size: 16px; }
+    .pdf-box.opening { border-top-color: #5b6b8a; }
+    .pdf-box.opening b { color: #2f3e63; }
+    .pdf-box b.neg, .pdf-total .neg { color: #b42318; }
+    .pdf-total .open { color: #2f3e63; font-weight: 700; }
   </style>
 </head>
 <body>
@@ -973,7 +1000,7 @@
                 <div class="card-title-icon"><svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v15H6a2 2 0 0 0-2 2 2 2 0 0 0 2 1h14"/><path d="M9 8h7M9 12h5"/></svg></div>
                 <div>
                   <h2>আয় ব্যয় হিসাব রিপোর্ট</h2>
-                  <p>From Date থেকে To Date পর্যন্ত সম্পূর্ণ হিসাব</p>
+                  <p>From Date থেকে To Date পর্যন্ত সম্পূর্ণ হিসাব (From Date-এর আগের জের সহ)</p>
                 </div>
               </div>
             </div>
@@ -1000,7 +1027,12 @@
                 <span>থেকে</span>
                 <strong id="reportToText">-</strong>
               </div>
-              <div class="summary-grid">
+              <div class="summary-grid report-grid">
+                <div class="summary-card opening">
+                  <div class="summary-label">প্রারম্ভিক ব্যালেন্স</div>
+                  <div class="summary-value" id="reportOpening">৳ 0</div>
+                  <div class="summary-sub" id="reportOpeningNote">From Date-এর আগের জের</div>
+                </div>
                 <div class="summary-card income">
                   <div class="summary-label">মোট আয়</div>
                   <div class="summary-value" id="reportIncome">৳ 0</div>
@@ -1010,8 +1042,9 @@
                   <div class="summary-value" id="reportExpense">৳ 0</div>
                 </div>
                 <div class="summary-card balance">
-                  <div class="summary-label">মোট ব্যালেন্স</div>
+                  <div class="summary-label">সমাপনী ব্যালেন্স</div>
                   <div class="summary-value" id="reportBalance">৳ 0</div>
+                  <div class="summary-sub">প্রারম্ভিক + আয় − খরচ</div>
                 </div>
               </div>
             </div>
@@ -1344,6 +1377,46 @@
     return { income: income, expense: expense, balance: income - expense };
   }
 
+  function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+  // From Date-এর আগের সব আয় − সব খরচ = প্রারম্ভিক ব্যালেন্স
+  function getOpening(fromDate) {
+    const before = entries.map(readItem).filter(function (r) {
+      return r.date && r.date < fromDate;
+    });
+    const t = getTotals(before);
+    return { income: round2(t.income), expense: round2(t.expense), balance: round2(t.income - t.expense), count: before.length };
+  }
+
+  const NO_OPENING = { income: 0, expense: 0, balance: 0, count: 0 };
+
+  function signedMoney(value) {
+    const v = Number(value) || 0;
+    return (v < 0 ? "-" : "") + "৳ " + formatMoney(Math.abs(v));
+  }
+
+  function setReportSummary(opening, totals) {
+    const closing = round2(opening.balance + totals.balance);
+    const openEl = document.getElementById("reportOpening");
+    const balEl = document.getElementById("reportBalance");
+    openEl.textContent = signedMoney(opening.balance);
+    openEl.classList.toggle("neg", opening.balance < 0);
+    document.getElementById("reportIncome").textContent = "৳ " + formatMoney(totals.income);
+    document.getElementById("reportExpense").textContent = "৳ " + formatMoney(totals.expense);
+    balEl.textContent = signedMoney(closing);
+    balEl.classList.toggle("neg", closing < 0);
+    document.getElementById("reportOpeningNote").textContent = opening.count
+      ? "আগের আয় ৳ " + formatMoney(opening.income) + " − খরচ ৳ " + formatMoney(opening.expense)
+      : "From Date-এর আগে কোনো হিসাব নেই";
+  }
+
+  function createOpeningRow(fromDate, opening) {
+    const tr = document.createElement("tr");
+    tr.className = "opening-tr";
+    tr.innerHTML = `<td colspan="6" class="empty-row opening-cell">প্রারম্ভিক ব্যালেন্স (${escapeHtml(formatDate(fromDate))}-এর আগের জের): <strong class="${opening.balance < 0 ? "neg" : ""}">${signedMoney(opening.balance)}</strong></td>`;
+    return tr;
+  }
+
   function setSummary(prefix, totals) {
     document.getElementById(prefix + "Income").textContent = "৳ " + formatMoney(totals.income);
     document.getElementById(prefix + "Expense").textContent = "৳ " + formatMoney(totals.expense);
@@ -1373,19 +1446,22 @@
     document.getElementById("reportToText").textContent = toDate ? formatDate(toDate) : "-";
     const tbody = document.getElementById("reportBody");
     if (!fromDate || !toDate) {
-      setSummary("report", getTotals([]));
+      setReportSummary(NO_OPENING, getTotals([]));
       tbody.innerHTML = emptyRow("From Date এবং To Date নির্বাচন করুন।");
       return;
     }
     if (fromDate > toDate) {
-      setSummary("report", getTotals([]));
+      setReportSummary(NO_OPENING, getTotals([]));
       tbody.innerHTML = emptyRow("From Date অবশ্যই To Date-এর সমান অথবা আগের তারিখ হতে হবে।");
       return;
     }
+    const opening = getOpening(fromDate);
     const rows = getRange(fromDate, toDate).reverse();
-    setSummary("report", getTotals(rows));
+    setReportSummary(opening, getTotals(rows));
     tbody.innerHTML = rows.length ? "" : emptyRow("নির্বাচিত তারিখের মধ্যে কোনো হিসাব পাওয়া যায়নি।");
     rows.forEach(function (r) { tbody.appendChild(createTableRow(r)); });
+    // নতুন থেকে পুরাতন সাজানো, তাই সবচেয়ে পুরাতন (জের) সবার নিচে
+    tbody.appendChild(createOpeningRow(fromDate, opening));
   }
 
   function createTableRow(r) {
@@ -1499,6 +1575,15 @@
     sub.alignment = { horizontal: "center", vertical: "middle" };
     sheet.getRow(2).height = 22;
 
+    const opening = getOpening(fromDate);
+    sheet.mergeCells("A3:F3");
+    const ob = sheet.getCell("A3");
+    ob.value = "প্রারম্ভিক ব্যালেন্স (" + formatDate(fromDate) + "-এর আগের জের): " + signedMoney(opening.balance);
+    ob.font = { bold: true, color: { argb: "FF7A5A10" } };
+    ob.fill = fill("FFFFF8E6");
+    ob.alignment = { horizontal: "center", vertical: "middle" };
+    sheet.getRow(3).height = 22;
+
     const header = sheet.getRow(4);
     header.values = ["ক্রমিক", "তারিখ", "বিবরণ", "হিসাবের ধরন", "পরিমাণ (৳)", "মন্তব্য"];
     header.height = 24;
@@ -1534,18 +1619,22 @@
     sheet.autoFilter = "A4:F" + last;
 
     const totals = getTotals(rows);
-    const incomeRow = last + 2;
+    const closing = round2(opening.balance + totals.balance);
+    const openRow = last + 2;
+    const incomeRow = openRow + 1;
+    const expenseRow = openRow + 2;
     [
+      ["প্রারম্ভিক ব্যালেন্স", null, opening.balance, "FF7A5A10"],
       ["মোট আয়", `SUMIF(D${first}:D${last},"আয়",E${first}:E${last})`, totals.income, "FF157347"],
       ["মোট খরচ", `SUMIF(D${first}:D${last},"খরচ",E${first}:E${last})`, totals.expense, "FFB42318"],
-      ["মোট ব্যালেন্স", `E${incomeRow}-E${incomeRow + 1}`, totals.balance, green]
+      ["সমাপনী ব্যালেন্স", `E${openRow}+E${incomeRow}-E${expenseRow}`, closing, closing < 0 ? "FFB42318" : green]
     ].forEach(function (t, i) {
-      const n = incomeRow + i;
+      const n = openRow + i;
       sheet.mergeCells(`A${n}:D${n}`);
       const label = sheet.getCell(`A${n}`);
       const value = sheet.getCell(`E${n}`);
       label.value = t[0];
-      value.value = { formula: t[1], result: t[2] };
+      value.value = t[1] ? { formula: t[1], result: t[2] } : t[2];
       value.numFmt = money;
       label.alignment = { horizontal: "right" };
       label.font = value.font = { bold: true, color: { argb: t[3] } };
@@ -1574,6 +1663,8 @@
     }
 
     const totals = getTotals(rows);
+    const opening = getOpening(fromDate);
+    const closing = round2(opening.balance + totals.balance);
     const stage = document.createElement("div");
     stage.className = "pdf-stage";
     document.body.appendChild(stage);
@@ -1595,9 +1686,10 @@
         </div>` : "";
       const summary = isFirst ? `
         <div class="pdf-summary">
+          <div class="pdf-box opening">প্রারম্ভিক ব্যালেন্স<b class="${opening.balance < 0 ? "neg" : ""}">${signedMoney(opening.balance)}</b></div>
           <div class="pdf-box">মোট আয়<b>৳ ${formatMoney(totals.income)}</b></div>
           <div class="pdf-box expense">মোট খরচ<b>৳ ${formatMoney(totals.expense)}</b></div>
-          <div class="pdf-box balance">মোট ব্যালেন্স<b>৳ ${formatMoney(totals.balance)}</b></div>
+          <div class="pdf-box balance">সমাপনী ব্যালেন্স<b class="${closing < 0 ? "neg" : ""}">${signedMoney(closing)}</b></div>
         </div>` : "";
       page.innerHTML = `
         <div class="pdf-content">
@@ -1649,9 +1741,10 @@
       const box = document.createElement("div");
       box.className = "pdf-total";
       box.innerHTML = `
-        <div class="pdf-in"><span>মোট আয়</span><span>৳ ${formatMoney(totals.income)}</span></div>
-        <div class="pdf-ex"><span>মোট খরচ</span><span>৳ ${formatMoney(totals.expense)}</span></div>
-        <div class="grand"><span>মোট ব্যালেন্স</span><span>৳ ${formatMoney(totals.balance)}</span></div>`;
+        <div class="open"><span>প্রারম্ভিক ব্যালেন্স</span><span>${signedMoney(opening.balance)}</span></div>
+        <div class="pdf-in"><span>মোট আয়</span><span>+ ৳ ${formatMoney(totals.income)}</span></div>
+        <div class="pdf-ex"><span>মোট খরচ</span><span>- ৳ ${formatMoney(totals.expense)}</span></div>
+        <div class="grand"><span>সমাপনী ব্যালেন্স</span><span class="${closing < 0 ? "neg" : ""}">${signedMoney(closing)}</span></div>`;
       page.querySelector(".pdf-body").appendChild(box);
       if (overflows(page)) {
         box.remove();
